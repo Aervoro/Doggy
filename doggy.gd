@@ -600,15 +600,12 @@ class DoggyOverlay extends Control:
 		auth_state = "checking_init"
 		auth_message = "contacting keyauth..."
 		auth_enckey = _ka_random_iv()   # init IV (16 alphanumeric chars)
-		# Matches KeyAuth 1.3 Python SDK init:
-		#   type = hex("init"),   ver = enc(ver),  hash = "",
-		#   enckey = enc(init_iv),  name = hex(name),  ownerid = hex(ownerid),  init_iv = plain
-		var body: String = "type=%s&ver=%s&hash=&enckey=%s&name=%s&ownerid=%s&init_iv=%s" % [
-			_ka_hex_str("init"),
+		# KeyAuth 1.3 init: plain-text type/name/ownerid, encrypted ver/enckey, plain init_iv
+		var body: String = "type=init&ver=%s&hash=&enckey=%s&name=%s&ownerid=%s&init_iv=%s" % [
 			_ka_encrypt(KEYAUTH_APP_VER, auth_enckey),
 			_ka_encrypt(auth_enckey, auth_enckey),
-			_ka_hex_str(KEYAUTH_APP_NAME),
-			_ka_hex_str(KEYAUTH_OWNER_ID),
+			KEYAUTH_APP_NAME,
+			KEYAUTH_OWNER_ID,
 			auth_enckey
 		]
 		var err: int = http_init.request(KEYAUTH_URL, ["Content-Type: application/x-www-form-urlencoded"], HTTPClient.METHOD_POST, body)
@@ -671,16 +668,14 @@ class DoggyOverlay extends Control:
 		if key_input != null: key_input.hide()
 		var hwid: String = OS.get_unique_id()
 		if hwid == "": hwid = "nohwid"
-		# Fresh per-call IV, matches KeyAuth 1.3 Python SDK license:
-		#   type=hex, key=enc, hwid=enc, sessionid=hex, name=hex, ownerid=hex, init_iv=plain
+		# KeyAuth 1.3 license: plain type/name/ownerid/sessionid, encrypted key/hwid, plain init_iv
 		auth_enckey = _ka_random_iv()
-		var body: String = "type=%s&key=%s&hwid=%s&sessionid=%s&name=%s&ownerid=%s&init_iv=%s" % [
-			_ka_hex_str("license"),
+		var body: String = "type=license&key=%s&hwid=%s&sessionid=%s&name=%s&ownerid=%s&init_iv=%s" % [
 			_ka_encrypt(key, auth_enckey),
 			_ka_encrypt(hwid, auth_enckey),
-			_ka_hex_str(auth_session_id),
-			_ka_hex_str(KEYAUTH_APP_NAME),
-			_ka_hex_str(KEYAUTH_OWNER_ID),
+			auth_session_id,
+			KEYAUTH_APP_NAME,
+			KEYAUTH_OWNER_ID,
 			auth_enckey
 		]
 		var err: int = http_license.request(KEYAUTH_URL, ["Content-Type: application/x-www-form-urlencoded"], HTTPClient.METHOD_POST, body)
