@@ -344,6 +344,7 @@ class DoggyOverlay extends Control:
 	var aim_lock_log: String = "<idle>"
 	var silent_flash_timer: float = 0.0
 	var silent_flash_name: String = ""
+	var silent_aim_seen: Dictionary = {}
 
 	var prev_insert: bool = false
 	var prev_lmb: bool = false
@@ -524,7 +525,7 @@ class DoggyOverlay extends Control:
 		_handle_menu_toggle()
 		_pump_silent_aim_flag()
 		_update_preview_target()
-		_apply_silent_snap()
+		_apply_true_silent_aim()
 		_apply_mouse_aim_lock()
 		_apply_perfect_aim()
 		_push_aimbot_fov()
@@ -786,40 +787,53 @@ class DoggyOverlay extends Control:
 			rebinding_key = ""
 			get_viewport().set_input_as_handled()
 			return
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_try_silent_snap()
+		# Silent aim no longer snaps the view — bullets are redirected in _apply_true_silent_aim()
 		if cfg["free_cam"] and free_cam_active and event is InputEventMouseMotion:
 			free_cam_yaw -= event.relative.x * 0.003
 			free_cam_pitch -= event.relative.y * 0.003
 			free_cam_pitch = clamp(free_cam_pitch, -1.5, 1.5)
 
 	func _try_silent_snap() -> void:
-		if not cfg["silent_aim_enabled"]: return
+		pass
+
+	func _apply_true_silent_aim() -> void:
+		# True silent aim: view never moves. We redirect each freshly spawned bullet
+		# that belongs to us toward the locked target's head, exactly once, keeping its
+		# original speed so the shot looks normal. Only if the hold/toggle gate says
+		# aim is active this frame.
+		if not _is_aim_feature_on("silent_aim_enabled"): return
 		if preview_target == null or not is_instance_valid(preview_target): return
 		if not ("head" in preview_target) or not is_instance_valid(preview_target.head): return
 		var local_human = _find_local_human()
 		if local_human == null: return
-		if not ("pivot" in local_human): return
-		var pivot = local_human.pivot
-		if pivot == null or not is_instance_valid(pivot): return
-		var muzzle = _get_local_muzzle(local_human)
-		var origin: Vector3 = muzzle.global_position if muzzle != null else pivot.global_position
-		var target_pos: Vector3 = preview_target.head.global_position
-		var saved_rot: Vector3 = pivot.rotation
-		for _i in range(3):
-			var dv: Vector3 = target_pos - origin
-			var horiz: float = Vector2(dv.x, dv.z).length()
-			pivot.rotation.y = atan2(dv.x, dv.z)
-			pivot.rotation.x = atan2(dv.y, horiz)
-			if muzzle != null and is_instance_valid(muzzle):
-				origin = muzzle.global_position
-		pivot.force_update_transform()
-		call_deferred("_restore_pivot_rot", pivot, saved_rot)
-
-	func _restore_pivot_rot(pivot, saved_rot: Vector3) -> void:
-		if pivot != null and is_instance_valid(pivot):
-			pivot.rotation = saved_rot
-			pivot.force_update_transform()
+		var my_player = null
+		if "player" in local_human and local_human.player != null:
+			my_player = local_human.player
+		var head_pos: Vector3 = preview_target.head.global_position
+		var bullets = _collect_bullets()
+		var alive: Dictionary = {}
+		for b in bullets:
+			if not is_instance_valid(b): continue
+			var id: int = b.get_instance_id()
+			alive[id] = true
+			if silent_aim_seen.has(id): continue
+			silent_aim_seen[id] = true
+			# Ownership gate: only redirect OUR bullets
+			if my_player != null and "owner_player" in b and b.owner_player != my_player:
+				continue
+			if not ("velocity" in b): continue
+			var speed: float = b.velocity.length()
+			if speed < 1.0: continue
+			var to_tgt: Vector3 = head_pos - b.global_position
+			if to_tgt.length() < 0.2: continue
+			b.velocity = to_tgt.normalized() * speed
+		# Prune dead bullet ids so the dict doesn't grow forever
+		if silent_aim_seen.size() > 256:
+			var pruned: Dictionary = {}
+			for id in alive.keys():
+				if silent_aim_seen.has(id):
+					pruned[id] = true
+			silent_aim_seen = pruned
 
 	func _held_weapon(local_human):
 		if local_human == null: return null
