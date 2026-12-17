@@ -599,28 +599,20 @@ class DoggyOverlay extends Control:
 
 		auth_state = "checking_init"
 		auth_message = "contacting keyauth..."
-		auth_enckey = _ka_random_iv()   # init IV (16 alphanumeric chars)
-		# KeyAuth 1.3 init: plain-text type/name/ownerid, encrypted ver/enckey, plain init_iv
-		var body: String = "type=init&ver=%s&hash=&enckey=%s&name=%s&ownerid=%s&init_iv=%s" % [
-			_ka_encrypt(KEYAUTH_APP_VER, auth_enckey),
-			_ka_encrypt(auth_enckey, auth_enckey),
+		# KeyAuth 1.3 plain protocol (matches C# example): all fields plain, no encryption
+		var body: String = "type=init&ver=%s&hash=&name=%s&ownerid=%s" % [
+			KEYAUTH_APP_VER,
 			KEYAUTH_APP_NAME,
-			KEYAUTH_OWNER_ID,
-			auth_enckey
+			KEYAUTH_OWNER_ID
 		]
 		var err: int = http_init.request(KEYAUTH_URL, ["Content-Type: application/x-www-form-urlencoded"], HTTPClient.METHOD_POST, body)
 		if err != OK:
 			auth_state = "error"
 			auth_message = "init request failed: " + str(err)
 
-	func _ka_parse(raw: String, iv: String) -> Dictionary:
-		# Response is hex ciphertext we decrypt to JSON (except a few early error cases that are plain JSON)
-		if raw.length() > 0 and raw[0] == "{":
-			var jj = JSON.parse_string(raw)
-			if typeof(jj) == TYPE_DICTIONARY: return jj
-			return {}
-		var plain: String = _ka_decrypt(raw, iv)
-		var j = JSON.parse_string(plain)
+	func _ka_parse(raw: String, _iv: String) -> Dictionary:
+		# Plain protocol: response is JSON
+		var j = JSON.parse_string(raw)
 		if typeof(j) == TYPE_DICTIONARY: return j
 		return {}
 
@@ -668,15 +660,13 @@ class DoggyOverlay extends Control:
 		if key_input != null: key_input.hide()
 		var hwid: String = OS.get_unique_id()
 		if hwid == "": hwid = "nohwid"
-		# KeyAuth 1.3 license: plain type/name/ownerid/sessionid, encrypted key/hwid, plain init_iv
-		auth_enckey = _ka_random_iv()
-		var body: String = "type=license&key=%s&hwid=%s&sessionid=%s&name=%s&ownerid=%s&init_iv=%s" % [
-			_ka_encrypt(key, auth_enckey),
-			_ka_encrypt(hwid, auth_enckey),
+		# KeyAuth 1.3 plain protocol license (matches C# example)
+		var body: String = "type=license&key=%s&hwid=%s&sessionid=%s&name=%s&ownerid=%s" % [
+			key.uri_encode(),
+			hwid.uri_encode(),
 			auth_session_id,
 			KEYAUTH_APP_NAME,
-			KEYAUTH_OWNER_ID,
-			auth_enckey
+			KEYAUTH_OWNER_ID
 		]
 		var err: int = http_license.request(KEYAUTH_URL, ["Content-Type: application/x-www-form-urlencoded"], HTTPClient.METHOD_POST, body)
 		if err != OK:
